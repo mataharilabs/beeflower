@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 
 type ActionType = "archive" | "unarchive" | "soft-delete" | "restore" | "permanent-delete" | "duplicate";
 type Tab = "all" | "archive" | "trash";
@@ -74,6 +74,37 @@ export function ProductActions({ id, name, sku, tab }: Props) {
   const router = useRouter();
   const [pending, setPending] = useState<ActionType | null>(null);
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const syncStock = async () => {
+    setSyncing(true);
+    setSyncMsg(null);
+    try {
+      const res = await fetch("/api/jubelio/sync-stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: id }),
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        setSyncMsg({ ok: false, text: data.error ?? "Sync gagal" });
+      } else if (data.notFound?.length) {
+        setSyncMsg({ ok: false, text: "SKU tidak ditemukan di Jubelio" });
+      } else if (data.updated?.length) {
+        const u = data.updated[0];
+        setSyncMsg({ ok: true, text: `Stok: ${u.oldStock} → ${u.newStock}` });
+        router.refresh();
+      } else {
+        setSyncMsg({ ok: true, text: "Stok sudah sama" });
+      }
+    } catch {
+      setSyncMsg({ ok: false, text: "Request gagal" });
+    } finally {
+      setSyncing(false);
+      setTimeout(() => setSyncMsg(null), 6000);
+    }
+  };
 
   const execute = async (action: ActionType) => {
     setLoading(true);
@@ -110,6 +141,26 @@ export function ProductActions({ id, name, sku, tab }: Props) {
         {tab === "all" && (
           <>
             <Link href={`/admin/products/${id}`} className={`${link} text-brand-gold hover:text-brand-brown`}>Edit</Link>
+            {sku && (
+              <>
+                <span className="text-gray-200">|</span>
+                <button
+                  type="button"
+                  onClick={syncStock}
+                  disabled={syncing}
+                  title="Sync stok produk ini dari Jubelio"
+                  className={`${link} text-teal-600 hover:text-teal-800 inline-flex items-center gap-1 disabled:opacity-50`}
+                >
+                  {syncing ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                  Sync
+                </button>
+                {syncMsg && (
+                  <span className={`text-[11px] font-medium ${syncMsg.ok ? "text-green-600" : "text-red-500"}`}>
+                    {syncMsg.text}
+                  </span>
+                )}
+              </>
+            )}
             <span className="text-gray-200">|</span>
             <button type="button" onClick={() => setPending("archive")} className={`${link} text-amber-500 hover:text-amber-700`}>Arsipkan</button>
             <span className="text-gray-200">|</span>

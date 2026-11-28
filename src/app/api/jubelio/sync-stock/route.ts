@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
@@ -11,11 +11,15 @@ import {
 
 export const maxDuration = 60;
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   const session = await auth();
   if (session?.user?.role !== "ADMIN") {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  // Body opsional: { productId } → sync hanya 1 produk
+  const body = await req.json().catch(() => ({}));
+  const productId: string | undefined = body?.productId;
 
   try {
     const settings = await getJubelioSettings();
@@ -27,9 +31,16 @@ export async function POST() {
     }
 
     const products = await prisma.product.findMany({
-      where: { sku: { not: null } },
+      where: { sku: { not: null }, ...(productId ? { id: productId } : {}) },
       select: { id: true, name: true, sku: true, stock: true },
     });
+
+    if (productId && products.length === 0) {
+      return NextResponse.json(
+        { ok: false, error: "Produk tidak ditemukan atau tidak punya SKU." },
+        { status: 404 }
+      );
+    }
     const withSku = products.filter((p) => p.sku?.trim());
 
     // 1) Cocokkan setiap SKU website dengan item Jubelio
