@@ -22,6 +22,7 @@ import {
   Megaphone,
   BadgePercent,
   BookOpen,
+  Plug,
   X,
 } from "lucide-react";
 import { signOut } from "next-auth/react";
@@ -43,6 +44,7 @@ const navItems = [
   { href: "/admin/payment-proof", icon: CreditCard, label: "Bukti Transfer" },
   { href: "/admin/users", icon: Users, label: "Users" },
   { href: "/admin/contact-messages", icon: MessageSquare, label: "Pesan" },
+  { href: "/admin/jubelio", icon: Plug, label: "Jubelio Setting" },
   { href: "/admin/settings", icon: Settings, label: "Settings" },
 ];
 

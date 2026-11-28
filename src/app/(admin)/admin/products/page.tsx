@@ -6,6 +6,7 @@ import { formatPrice } from "@/lib/utils";
 import { ProductFilters } from "@/components/admin/ProductFilters";
 import { ProductActions } from "@/components/admin/ProductActions";
 import { ProductImagePreview, ProductImagePlaceholder } from "@/components/admin/ProductImagePreview";
+import { JubelioSyncButton } from "@/components/admin/JubelioSyncButton";
 
 const PAGE_SIZE = 20;
 
@@ -92,13 +93,16 @@ export default async function ProductsPage({
           <h1 className="text-2xl font-bold text-gray-900">Products</h1>
           <p className="text-sm text-gray-500 mt-0.5">Total {allCount} produk aktif</p>
         </div>
-        <Link
-          href="/admin/products/new"
-          className="flex items-center gap-2 px-4 py-2 bg-brand-gold text-white rounded-lg text-sm font-medium hover:bg-brand-brown transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Tambah Produk
-        </Link>
+        <div className="flex items-center gap-3">
+          <JubelioSyncButton />
+          <Link
+            href="/admin/products/new"
+            className="flex items-center gap-2 px-4 py-2 bg-brand-gold text-white rounded-lg text-sm font-medium hover:bg-brand-brown transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            Tambah Produk
+          </Link>
+        </div>
       </div>
 
       {/* Tab bar */}

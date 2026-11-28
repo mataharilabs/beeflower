@@ -358,6 +358,21 @@ model PaymentSettings {
   @@map("payment_settings")
 }
 
+model JubelioSettings {
+  id             String   @id @default("singleton")
+  baseUrl        String   @default("https://api2.jubelio.com")
+  email          String?
+  password       String?
+  token          String?  @db.Text
+  tokenExpiresAt DateTime?
+  locationId     String?
+  locationName   String?
+  storeId        String?
+  updatedAt      DateTime @updatedAt
+
+  @@map("jubelio_settings")
+}
+
 model ShippingSettings {
   id                 String   @id @default("singleton")
   kiriminajaEnabled  Boolean  @default(false)
