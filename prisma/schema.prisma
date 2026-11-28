@@ -223,6 +223,11 @@ model Order {
   midtransSnapToken String?
   midtransPaymentUrl String?
 
+  jubelioSalesorderId Int?
+  jubelioSyncStatus   String?
+  jubelioSyncError    String? @db.Text
+  jubelioSyncedAt     DateTime?
+
   customerName  String
   customerEmail String
   customerPhone String
@@ -368,6 +373,7 @@ model JubelioSettings {
   locationId     String?
   locationName   String?
   storeId        String?
+  autoCreateOrder Boolean @default(false)
   updatedAt      DateTime @updatedAt
 
   @@map("jubelio_settings")

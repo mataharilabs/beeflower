@@ -17,6 +17,7 @@ export async function GET() {
     locationId: s.locationId,
     locationName: s.locationName,
     storeId: s.storeId,
+    autoCreateOrder: s.autoCreateOrder,
     connected: !!(s.email && s.password),
   });
 }
@@ -39,6 +40,7 @@ export async function PUT(req: NextRequest) {
       ...(body.locationId !== undefined && { locationId: body.locationId || null }),
       ...(body.locationName !== undefined && { locationName: body.locationName || null }),
       ...(body.storeId !== undefined && { storeId: body.storeId || null }),
+      ...(body.autoCreateOrder !== undefined && { autoCreateOrder: !!body.autoCreateOrder }),
       // Kredensial berubah → token lama tidak valid
       ...(credChanged ? { token: null, tokenExpiresAt: null } : {}),
     },
@@ -50,6 +52,7 @@ export async function PUT(req: NextRequest) {
       locationId: body.locationId || null,
       locationName: body.locationName || null,
       storeId: body.storeId || null,
+      autoCreateOrder: !!body.autoCreateOrder,
       updatedAt: new Date(),
     },
   });

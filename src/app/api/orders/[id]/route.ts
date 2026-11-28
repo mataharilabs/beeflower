@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { Resend } from "resend";
 import { orderStatusEmail } from "@/lib/emails";
+import { autoPushOrderToJubelio, cancelJubelioOrder } from "@/lib/jubelio";
 
 const NOTIFY_STATUSES = ["PAID", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"];
 
@@ -46,6 +47,14 @@ export async function PATCH(
   });
 
   const newStatus = String(body.status ?? "");
+
+  // Sinkron ke Jubelio: PAID → buat sales order; CANCELLED → batalkan
+  if (newStatus === "PAID") {
+    await autoPushOrderToJubelio(order.id);
+  } else if (newStatus === "CANCELLED" && order.jubelioSalesorderId) {
+    await cancelJubelioOrder(order.jubelioSalesorderId).catch(() => {});
+  }
+
   if (process.env.RESEND_API_KEY && NOTIFY_STATUSES.includes(newStatus)) {
     try {
       const resend = new Resend(process.env.RESEND_API_KEY);

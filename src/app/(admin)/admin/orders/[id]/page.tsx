@@ -5,6 +5,7 @@ import { formatPrice } from "@/lib/utils";
 import { OrderStatusSelect } from "@/components/admin/OrderStatusSelect";
 import { DeleteOrderButton } from "@/components/admin/DeleteOrderButton";
 import { AwbModal } from "@/components/admin/AwbModal";
+import { JubelioPushButton } from "@/components/admin/JubelioPushButton";
 
 const statusLabel: Record<string, { label: string; color: string }> = {
   PENDING:              { label: "Menunggu Pembayaran",  color: "bg-yellow-50 text-yellow-700 border-yellow-200" },
@@ -214,6 +215,35 @@ export default async function OrderDetailPage({
             </div>
           </div>
         )}
+
+        {/* Jubelio Sync */}
+        <div className="bg-white rounded-xl border border-gray-100 shadow-sm p-5">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div>
+              <h2 className="font-semibold text-gray-900 text-sm mb-1">Sinkronisasi Jubelio</h2>
+              {order.jubelioSyncStatus === "SYNCED" ? (
+                <p className="text-xs text-green-600">
+                  ✓ Tersinkron — Sales Order ID: <span className="font-mono font-semibold">{order.jubelioSalesorderId}</span>
+                  {order.jubelioSyncedAt && (
+                    <span className="text-gray-400"> · {new Date(order.jubelioSyncedAt).toLocaleString("id-ID")}</span>
+                  )}
+                </p>
+              ) : order.jubelioSyncStatus === "FAILED" ? (
+                <div>
+                  <p className="text-xs text-red-600 font-medium">✕ Gagal sync ke Jubelio</p>
+                  {order.jubelioSyncError && (
+                    <p className="text-xs text-gray-500 mt-0.5 max-w-md">{order.jubelioSyncError}</p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-gray-400">Belum dikirim ke Jubelio</p>
+              )}
+            </div>
+            {order.jubelioSyncStatus !== "SYNCED" && (
+              <JubelioPushButton orderId={order.id} />
+            )}
+          </div>
+        </div>
 
         {/* Timestamps */}
         <div className="text-xs text-gray-400 text-right space-y-1">

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { autoPushOrderToJubelio } from "@/lib/jubelio";
 
 // Xendit sends webhooks for invoice payment events
 export async function POST(req: NextRequest) {
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest) {
         paidAt: paid_at ? new Date(paid_at) : new Date(),
       },
     });
+    await autoPushOrderToJubelio(order.id);
   } else if (status === "EXPIRED") {
     await prisma.order.update({
       where: { id: order.id },

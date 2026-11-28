@@ -10,6 +10,7 @@ interface JubelioSettings {
   locationId: string | null;
   locationName: string | null;
   storeId: string | null;
+  autoCreateOrder: boolean;
   connected: boolean;
 }
 
@@ -282,6 +283,34 @@ export function JubelioClient() {
           </button>
           {locationSaved && <span className="text-sm text-green-600 font-medium">✓ Tersimpan</span>}
         </div>
+      </div>
+
+      {/* ── Auto Create Order ── */}
+      <div className="bg-white rounded-xl p-6 border border-gray-100 shadow-sm space-y-3">
+        <label className="flex items-center justify-between cursor-pointer">
+          <div>
+            <p className="text-sm font-medium text-gray-900">Auto Create Order di Jubelio</p>
+            <p className="text-xs text-gray-400 mt-0.5">
+              Saat order website berubah jadi PAID, otomatis dibuatkan Sales Order di Jubelio
+              (kontak customer dibuat/dicocokkan otomatis). Jika ada SKU yang tidak cocok,
+              sync dianggap gagal dan admin dapat email notifikasi.
+            </p>
+          </div>
+          <div
+            onClick={async () => {
+              const next = !(settings?.autoCreateOrder ?? false);
+              setSettings((s) => (s ? { ...s, autoCreateOrder: next } : s));
+              await fetch("/api/jubelio/settings", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ autoCreateOrder: next }),
+              });
+            }}
+            className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer flex-shrink-0 ml-4 ${settings?.autoCreateOrder ? "bg-brand-gold" : "bg-gray-200"}`}
+          >
+            <span className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${settings?.autoCreateOrder ? "translate-x-4" : ""}`} />
+          </div>
+        </label>
       </div>
 
       {/* ── Sinkron Stok Testing ── */}

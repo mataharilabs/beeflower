@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/jubelio/poll-status",
+      "schedule": "*/15 * * * *"
+    }
+  ]
+}

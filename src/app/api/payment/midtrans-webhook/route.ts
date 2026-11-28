@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import crypto from "crypto";
+import { autoPushOrderToJubelio } from "@/lib/jubelio";
 
 // Midtrans sends HTTP notifications when transaction status changes.
 // Set the notification URL in Midtrans Dashboard → Settings → Configuration:
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
         updatedBy: "Midtrans",
       },
     });
+    await autoPushOrderToJubelio(order.id);
   } else if (isFailed && order.status === "PENDING") {
     await prisma.order.update({
       where: { id: order.id },

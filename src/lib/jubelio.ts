@@ -159,3 +159,307 @@ export function pickLocationStock(
     item.location_stocks?.find((ls) => String(ls.location_id) === String(locationId)) ?? null
   );
 }
+
+// ─── ORDER SYNC ───────────────────────────────────────────
+
+/** Cari kontak customer di Jubelio berdasarkan telepon/nama; buat baru jika belum ada */
+export async function findOrCreateJubelioContact(customer: {
+  name: string;
+  phone: string;
+  email: string;
+  address?: string;
+  city?: string;
+  province?: string;
+  postalCode?: string;
+}): Promise<{ contactId: number; contactName: string }> {
+  // Cari berdasarkan nomor telepon (paling unik)
+  const normalizedPhone = customer.phone.replace(/\D/g, "");
+  const searchRes = await jubelioFetch(
+    `/contacts/customers/?page=1&pageSize=5&q=${encodeURIComponent(normalizedPhone)}`
+  );
+  if (searchRes.ok) {
+    const data = await searchRes.json();
+    const rows: Record<string, unknown>[] = data.data ?? [];
+    const found = rows.find(
+      (c) => String(c.phone ?? "").replace(/\D/g, "") === normalizedPhone
+    ) ?? rows[0];
+    if (found?.contact_id) {
+      return {
+        contactId: Number(found.contact_id),
+        contactName: String(found.contact_name ?? customer.name),
+      };
+    }
+  }
+
+  // Tidak ketemu → buat kontak baru
+  const createRes = await jubelioFetch(`/contacts/`, {
+    method: "POST",
+    body: JSON.stringify({
+      contact_id: 0,
+      contact_name: customer.name.slice(0, 100),
+      contact_type: 0, // Customer
+      is_company: false,
+      is_pkp: false,
+      phone: customer.phone,
+      mobile: customer.phone,
+      email: customer.email,
+      s_address: customer.address ?? "",
+      s_city: customer.city ?? "",
+      s_province: customer.province ?? "",
+      s_post_code: customer.postalCode ?? "",
+      s_country: "Indonesia",
+    }),
+  });
+  const created = await createRes.json().catch(() => ({}));
+  if (!createRes.ok || !created.id) {
+    throw new Error(
+      `Gagal membuat kontak customer di Jubelio: ${created.message ?? `HTTP ${createRes.status}`}`
+    );
+  }
+  return { contactId: Number(created.id), contactName: customer.name };
+}
+
+export interface PushOrderResult {
+  ok: boolean;
+  salesorderId?: number;
+  error?: string;
+}
+
+/**
+ * Push order website ke Jubelio sebagai Sales Order.
+ * Gagal total jika ada SKU item yang tidak cocok di Jubelio (sesuai kebijakan).
+ */
+export async function pushOrderToJubelio(orderId: string): Promise<PushOrderResult> {
+  const { prisma: db } = await import("@/lib/prisma");
+
+  const order = await db.order.findUnique({
+    where: { id: orderId },
+    include: { items: { include: { product: { select: { sku: true } } } } },
+  });
+  if (!order) return { ok: false, error: "Order tidak ditemukan" };
+  if (order.jubelioSalesorderId) {
+    return { ok: true, salesorderId: order.jubelioSalesorderId };
+  }
+
+  const settings = await getJubelioSettings();
+  if (!settings.email || !settings.password) {
+    return { ok: false, error: "Jubelio belum dikonfigurasi" };
+  }
+  if (!settings.locationId) {
+    return { ok: false, error: "Lokasi gudang Jubelio belum dipilih" };
+  }
+  const locationId = Number(settings.locationId);
+
+  try {
+    // 1) Cocokkan semua SKU — gagal total jika ada yang tidak ketemu
+    const itemLines: {
+      itemId: number;
+      price: number;
+      qty: number;
+      amount: number;
+      description: string;
+    }[] = [];
+    const missing: string[] = [];
+    for (const it of order.items) {
+      const sku = it.product?.sku?.trim();
+      if (!sku) {
+        missing.push(`${it.productName} (tanpa SKU)`);
+        continue;
+      }
+      const match = await findJubelioItemBySku(sku);
+      if (!match) {
+        missing.push(sku);
+        continue;
+      }
+      const price = Number(it.price);
+      itemLines.push({
+        itemId: match.itemId,
+        price,
+        qty: it.quantity,
+        amount: price * it.quantity,
+        description: it.productName,
+      });
+    }
+    if (missing.length > 0) {
+      throw new Error(`SKU tidak ditemukan di Jubelio: ${missing.join(", ")}`);
+    }
+
+    // 2) Cari/buat kontak customer
+    const contact = await findOrCreateJubelioContact({
+      name: order.customerName,
+      phone: order.customerPhone,
+      email: order.customerEmail,
+      address: order.address,
+      city: order.city,
+      province: order.province,
+      postalCode: order.postalCode,
+    });
+
+    // 3) Buat Sales Order
+    const subTotal = Number(order.subtotal);
+    const discount = Number(order.discount);
+    const shippingCost = Number(order.shippingCost);
+    const grandTotal = Number(order.total);
+
+    const payload = {
+      salesorder_id: 0,
+      salesorder_no: "[auto]",
+      contact_id: contact.contactId,
+      customer_name: contact.contactName,
+      transaction_date: order.createdAt.toISOString(),
+      is_tax_included: true,
+      note: order.notes ?? `Order website #${order.orderNumber}`,
+      ref_no: order.orderNumber,
+      sub_total: subTotal,
+      total_disc: discount,
+      total_tax: 0,
+      grand_total: grandTotal,
+      location_id: locationId,
+      source: 1,
+      add_fee: 0,
+      add_disc: discount,
+      service_fee: 0,
+      shipping_cost: shippingCost,
+      insurance_cost: 0,
+      is_paid: false,
+      payment_method: order.paymentMethod ?? undefined,
+      store_id: settings.storeId ? Number(settings.storeId) : null,
+      shipping_full_name: order.customerName,
+      shipping_phone: order.customerPhone,
+      shipping_address: order.address,
+      shipping_area: order.subdistrict ?? "",
+      shipping_subdistrict: order.district ?? "",
+      shipping_city: order.city,
+      shipping_province: order.province,
+      shipping_post_code: order.postalCode,
+      shipping_country: "Indonesia",
+      items: itemLines.map((l) => ({
+        salesorder_detail_id: 0,
+        item_id: l.itemId,
+        description: l.description,
+        tax_id: -1,
+        price: l.price,
+        unit: "Buah",
+        qty_in_base: l.qty,
+        disc: 0,
+        disc_amount: 0,
+        tax_amount: 0,
+        amount: l.amount,
+        location_id: locationId,
+      })),
+    };
+
+    const res = await jubelioFetch(`/sales/orders/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.id) {
+      throw new Error(`Jubelio menolak order: ${data.message ?? JSON.stringify(data).slice(0, 200)}`);
+    }
+    const salesorderId = Number(data.id);
+
+    // 4) Tandai paid di Jubelio (order di-push saat status website sudah PAID)
+    await jubelioFetch(`/sales/orders/set-as-paid`, {
+      method: "POST",
+      body: JSON.stringify({ ids: [salesorderId] }),
+    }).catch(() => {});
+
+    await db.order.update({
+      where: { id: orderId },
+      data: {
+        jubelioSalesorderId: salesorderId,
+        jubelioSyncStatus: "SYNCED",
+        jubelioSyncError: null,
+        jubelioSyncedAt: new Date(),
+      },
+    });
+
+    return { ok: true, salesorderId };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Push ke Jubelio gagal";
+    await db.order.update({
+      where: { id: orderId },
+      data: { jubelioSyncStatus: "FAILED", jubelioSyncError: message },
+    }).catch(() => {});
+    return { ok: false, error: message };
+  }
+}
+
+/**
+ * Dipanggil setiap order website berubah jadi PAID.
+ * Hanya jalan jika toggle "Auto Create Order" aktif; kegagalan tidak mengganggu
+ * alur utama dan admin dinotifikasi via email.
+ */
+export async function autoPushOrderToJubelio(orderId: string): Promise<void> {
+  try {
+    const settings = await getJubelioSettings();
+    if (!settings.autoCreateOrder) return;
+
+    const result = await pushOrderToJubelio(orderId);
+    if (!result.ok) {
+      await notifyAdminJubelioSyncFailed(orderId, result.error ?? "Unknown error");
+    }
+  } catch (e) {
+    console.error("[autoPushOrderToJubelio]", e);
+  }
+}
+
+async function notifyAdminJubelioSyncFailed(orderId: string, error: string) {
+  if (!process.env.RESEND_API_KEY) return;
+  try {
+    const { prisma: db } = await import("@/lib/prisma");
+    const [order, site] = await Promise.all([
+      db.order.findUnique({ where: { id: orderId }, select: { orderNumber: true, customerName: true } }),
+      db.siteSettings.findUnique({ where: { id: "singleton" }, select: { adminNotifEmail: true } }).catch(() => null),
+    ]);
+    const adminEmail = site?.adminNotifEmail || process.env.ADMIN_EMAIL;
+    if (!order || !adminEmail) return;
+
+    const { Resend } = await import("resend");
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://www.beeflowerbrand.co.id";
+    await resend.emails.send({
+      from: process.env.EMAIL_FROM ?? "noreply@beeflowerbrand.co.id",
+      to: adminEmail,
+      subject: `⚠️ Order #${order.orderNumber} gagal sync ke Jubelio`,
+      html: `
+        <h2>Order Gagal Sync ke Jubelio</h2>
+        <p>Order <strong>#${order.orderNumber}</strong> (${order.customerName}) sudah PAID tapi gagal dibuatkan Sales Order di Jubelio.</p>
+        <p><strong>Error:</strong> ${error}</p>
+        <p>Perbaiki masalahnya (misal: samakan SKU produk) lalu klik tombol "Push ke Jubelio" di detail order admin.</p>
+        <p><a href="${appUrl}/admin/orders/${orderId}" style="display:inline-block;padding:10px 20px;background:#AF8442;color:#fff;text-decoration:none;border-radius:4px">Buka Detail Order</a></p>
+      `,
+    }).catch(console.error);
+  } catch (e) {
+    console.error("[notifyAdminJubelioSyncFailed]", e);
+  }
+}
+
+/** Batalkan sales order di Jubelio */
+export async function cancelJubelioOrder(salesorderId: number): Promise<boolean> {
+  const res = await jubelioFetch(`/sales/orders/cancel/`, {
+    method: "POST",
+    body: JSON.stringify({ ids: [salesorderId] }),
+  });
+  return res.ok;
+}
+
+/** Ambil detail sales order Jubelio (untuk polling status) */
+export async function getJubelioOrder(salesorderId: number): Promise<{
+  isCanceled: boolean;
+  trackingNo: string | null;
+  shipper: string | null;
+} | null> {
+  const res = await jubelioFetch(`/sales/orders/${salesorderId}`);
+  if (!res.ok) return null;
+  const data = await res.json().catch(() => null);
+  if (!data) return null;
+  const items: Record<string, unknown>[] = data.items ?? [];
+  const withTracking = items.find((i) => i.tracking_no);
+  return {
+    isCanceled: !!data.is_canceled,
+    trackingNo: withTracking ? String(withTracking.tracking_no) : null,
+    shipper: withTracking?.shipper ? String(withTracking.shipper) : null,
+  };
+}

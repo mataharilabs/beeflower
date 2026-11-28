@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { paymentVerifiedEmail } from "@/lib/emails";
 import { Resend } from "resend";
+import { autoPushOrderToJubelio } from "@/lib/jubelio";
 
 export async function PATCH(
   req: NextRequest,
@@ -40,6 +41,7 @@ export async function PATCH(
     customerEmail = updated.customerEmail;
     customerName = updated.customerName;
     orderNumber = updated.orderNumber;
+    await autoPushOrderToJubelio(orderId);
   } else {
     const order = await prisma.order.findUnique({ where: { id: orderId } });
     if (order) {
